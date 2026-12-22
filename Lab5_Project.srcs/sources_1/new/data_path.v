@@ -6,7 +6,7 @@ module data_path #(
     parameter RF_ADDRESS = 5,
     parameter DATA_W = 32,
     parameter DM_ADDRESS = 9,
-    parameter ALU_CC_W = 4
+    parameter ALU_CC_W = 5
 ) (
     input                    clk,
     input                    reset,

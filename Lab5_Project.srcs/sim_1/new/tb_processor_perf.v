@@ -56,13 +56,13 @@ module tb_processor_perf();
 
     initial begin
         @(negedge rst);
-        repeat (100) @(posedge clk);   // long enough for the whole program
+        repeat (120) @(posedge clk);   // long enough for the whole program
 
         $display("");
         $display("=====================================================");
         $display("  Pipelined RV32I processor - performance metrics    ");
         $display("=====================================================");
-        $display("  Program: mixed ALU/mem/branch, 70 retired instrs");
+        $display("  Program: RV32I + MUL, dependent chains, branches, jumps");
         $display("");
         $display("  Instructions retired:   %0d", instructions_retired);
         $display("  Steady-state cycles:    %0d", last_retire_cycle);
