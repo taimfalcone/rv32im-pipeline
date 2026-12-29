@@ -42,6 +42,15 @@ Standard 5-stage pipeline: Instruction Fetch, Instruction Decode, Execute, Memor
 
 The multiplier is single-cycle and combinational. It is one signed 33x33 multiply where the sign extension on each operand is set by the opcode, so all four variants share a single multiplier instead of building three. MUL takes the low 32 bits of the product and the three MULH variants take the high 32. Because it finishes in one cycle, MUL introduces no new pipeline hazards and forwards like any other R-type instruction.
 
+## Known Limitations
+These are deliberate scope cuts, not bugs in the code. I've listed these limitations so the instruction table above is not read as a full RV32I claim.
+- **Sub-word memory access.** LB, LH, LBU, LHU, SB, and SH are not implemented. The data memory is word-addressed with no byte enables, and the controller does not decode funct3 for loads and stores, so every load behaves as LW and every store as SW. funct3 is already piped through to the MEM stage, so the remaining work is the byte-enable logic and the load sign-extension mux.
+- **System instructions.** FENCE, ECALL, and EBREAK are not implemented. ECALL and EBREAK needs CSRs (mtvec, mepc, mcause) and a trap and flush mechanism, which is a larger piece of work than the datapath itself. FENCE would be architecturally a NOP on a single in-order core like this one, since memory operations already complete in program order.
+- **No CSRs, no exceptions, no priviledge nodes.**
+- **M extension divide.** DIV, DIVU, REM, and REMU are out of scope, as described under Status.
+- **JALR target alignment.** JALR does not clear bit 0 of the computed target, which the spec requires. 
+
+
 ## Synthesis Results
 
 Target device: Kintex-7 xc7k70tfbv676-1 Clock constraint: 83.3 MHz (12 ns period)
@@ -57,15 +66,19 @@ Target device: Kintex-7 xc7k70tfbv676-1 Clock constraint: 83.3 MHz (12 ns period
 | Hold slack (WHS) | +0.056 ns |
 | Timing met | Yes |
 
-The flip-flop count breaks down as about 992 for the 32x32 register file, with the rest going to the four pipeline registers, the PC, and control state. Data memory is implemented in distributed LUT-RAM rather than flip-flops. The 4 DSP blocks are the multiplier.
+These are post-synthesis numbers, not post-implementation. Post-synthesis timing uses estimated routing delays and is typically optimistic, so treat the derived Fmax as an upper bound. Only the clock is constrained; there are no input or output delay constraints, so the reported closure covers register-to-register paths and not the I/O paths.
+
+The flip-flop count breaks down as about 992 for the 32x32 register file, with the rest going to the four pipeline registers, the PC, and control state. The register file lands in flip-flops rather than distributed RAM because of the asynchronous reset loop that clears all 32 registers; dropping that reset would let it infer LUT-RAM instead. Data memory is implemented in distributed LUT-RAM. The 4 DSP blocks are the multiplier.
 
 One thing worth knowing about these numbers: instruction memory is synthesized as combinational logic, not BRAM, so LUT count and timing both scale with how big the test program is. A larger program puts more logic on the fetch path and costs you a little Fmax. Most real designs put instruction memory in BRAM for exactly this reason, and that would be the first thing I changed if I took this further.
 
-What the multiplier cost:** **before the M extension this design closed timing at 150 MHz with no DSPs. Adding a combinational 32x32 multiply made it the critical path and dropped Fmax to 89 MHz. The alternative is a multi-cycle multiplier with stall logic, which keeps the clock speed but spends several cycles per MUL and adds hazard complexity. I went with the single-cycle version because it keeps the pipeline simple. The tradeoff is clock speed for cycle count.
+**What the multiplier cost:** Before the M extension this design closed timing at 150 MHz with no DSPs. Adding a combinational 32x32 multiply made it the critical path and dropped Fmax to 89 MHz. The alternative is a multi-cycle multiplier with stall logic, which keeps the clock speed but spends several cycles per MUL and adds hazard complexity. I went with the single-cycle version because it keeps the pipeline simple. The tradeoff is clock speed for cycle count.
 
 ## Performance
 
 CPI: 1.64 at steady state, measured over 64 retired instructions on a mixed workload (dependent ALU chains, memory ops, taken branches, a jump, and the MUL family).
+
+The retire counter in tb_processor_perf.v counts an instruction only when RegWrite is high and rd is nonzero, so stores, taken branches, and NOPs contribute cycles but not instructions. That inflates the reported CPI. Treat the figure as an upper bound until the counter is fixed to count every retiring instruction.
 
 Ideal CPI for a 5-stage pipeline is 1.0. The overhead comes from load-use stalls (one cycle each) and branch flush penalties (two cycles per taken branch or jump). The measurement excludes pipeline fill and drain, so it reflects steady-state throughput rather than startup cost. The test program is branch-dense, with three taken control transfers in 42 instructions, which is heavier than compiled code would normally be.
 
@@ -89,7 +102,16 @@ The functional tests cover:
 
 The MUL tests run MULHU, MULH, and MULHSU on the same operand pair, 0xFFFFFFFF and 0xFFFFFFFF, where each one has to produce a different answer. A single multiply test would still pass with broken signedness handling, so this is what catches it.
 
-Not tested against the official RISC-V compliance suite. That would be the natural next step if I come back to this.
+**Known coverage gaps.** The test program does not exercise:
+- JALR. It is implemented in hardware but never appears in the program, so the jump_r PC path is unverified.
+- Back-to-back loads.
+- A load feeding a store's data operand.
+- A MUL result forwarded into a branch comparison.
+- A taken branch in the cycle immediately following a load-use stall.
+- One operand forwarding from EX/MEM while the other forwards from MEM/WB in the same cycle.
+- An instruction writing x0.
+
+Not tested against the official RISC-V compliance suite. That would be the natural next step if I come back to this. If I were to come back to this project, running riscv-tests against a Spike reference would be the next natural step.
 
 ## How to Run
 
@@ -101,7 +123,8 @@ Requires Xilinx Vivado 2022.1 or newer.
 4. Add timing.xdc as a Constraints file.
 5. Set the simulation runtime to at least 4000 ns under Tools, Settings, Project Settings, Simulation. The default is too short and the testbenches will stop before the program finishes.
 6. Behavioral simulation: Flow Navigator, Run Simulation, Run Behavioral Simulation.
-7. Synthesis: Flow Navigator, Run Synthesis. After it finishes, Open Synthesized Design and check Reports, Report Timing Summary and Report Utilization.
+7. Synthesis: Flow Navigator, Run Synthesis. After it finishes, Open Synthesized Design and check Reports, Report Timing Summary and Report Utilization. These are the numbers reported above.
+8. For post-implementation timing, run Implementation and check the timing report again. Those numbers are the ones that reflect actual routing.
 
 ## Author
 
