@@ -45,8 +45,9 @@ The multiplier is single-cycle and combinational. It is one signed 33x33 multipl
 ## Known Limitations
 These are deliberate scope cuts, not bugs in the code. I've listed these limitations so the instruction table above is not read as a full RV32I claim.
 - **Sub-word memory access.** LB, LH, LBU, LHU, SB, and SH are not implemented. The data memory is word-addressed with no byte enables, and the controller does not decode funct3 for loads and stores, so every load behaves as LW and every store as SW. funct3 is already piped through to the MEM stage, so the remaining work is the byte-enable logic and the load sign-extension mux.
-- **System instructions.** FENCE, ECALL, and EBREAK are not implemented. ECALL and EBREAK needs CSRs (mtvec, mepc, mcause) and a trap and flush mechanism, which is a larger piece of work than the datapath itself. FENCE would be architecturally a NOP on a single in-order core like this one, since memory operations already complete in program order.
-- **No CSRs, no exceptions, no priviledge nodes.**
+- Program size and no stop instruction. The PC is 8 bits and instruction memory decodes addr[7:2], so only 64-instruction slots are reachable. There is not stop or end-of-program instruction, so the PC wraps from 252 back to 0 and any program runs in an infinite loop. The testbenches work fine because they check register state after a fixed number of cycles, but it also means that the CPI measurement spans more than one pass of the program.
+- **System instructions.** FENCE, ECALL, and EBREAK are not implemented. ECALL and EBREAK need CSRs (mtvec, mepc, mcause) and a trap and flush mechanism, which is a larger piece of work than the datapath itself. FENCE would be architecturally a NOP on a single in-order core like this one, since memory operations already complete in program order.
+- **No CSRs, no exceptions, no priviledge modes.**
 - **M extension divide.** DIV, DIVU, REM, and REMU are out of scope, as described under Status.
 - **JALR target alignment.** JALR does not clear bit 0 of the computed target, which the spec requires. 
 
@@ -78,9 +79,11 @@ One thing worth knowing about these numbers: instruction memory is synthesized a
 
 CPI: 1.64 at steady state, measured over 64 retired instructions on a mixed workload (dependent ALU chains, memory ops, taken branches, a jump, and the MUL family).
 
-The retire counter in tb_processor_perf.v counts an instruction only when RegWrite is high and rd is nonzero, so stores, taken branches, and NOPs contribute cycles but not instructions. That inflates the reported CPI. Treat the figure as an upper bound until the counter is fixed to count every retiring instruction.
+The 64 looks impossible against a 42-instruction program, so it needs explaining. The PC is 8 bits and instruction memory decodes addr[7:2], which gives 64 addressable slots, and there is no stop instruction. the PC wraps from 252 back to 0 and the program runs in a loop. The 42 real instructions plus 22 trailing NOP's form a 64-slot loop that executes twice inside the testbench's 120-cycle window, retiring 32 instructions per pass.
 
-Ideal CPI for a 5-stage pipeline is 1.0. The overhead comes from load-use stalls (one cycle each) and branch flush penalties (two cycles per taken branch or jump). The measurement excludes pipeline fill and drain, so it reflects steady-state throughput rather than startup cost. The test program is branch-dense, with three taken control transfers in 42 instructions, which is heavier than compiled code would normally be.
+The retire counter in tb_processor_perf.v counts an instruction only when RegWrite is high and rd is nonzero, so stores, taken branches, and NOPs contribute cycles but not instructions. 26 of the 64 slots per pass are padding NOP's, which is where most of the inflation comes from. That inflates the reported CPI. Treat the figure as an upper bound until the counter is fixed to count every retiring instruction.
+
+Ideal CPI for a 5-stage pipeline is 1.0. The overhead comes from load-use stalls (one cycle each) and branch flush penalties (two cycles per taken branch or jump). The measurement excludes pipeline fill and drain, so it reflects steady-state throughput rather than startup cost. The test program is branch-dense, with two taken control transfers in 42 instructions, which is heavier than compiled code would normally be.
 
 ## Verification
 
@@ -96,7 +99,7 @@ The functional tests cover:
 - Back-to-back dependent instructions (proves EX/MEM and MEM/WB forwarding work)
 - Load-use hazard (proves the stall inserts a bubble and forwarding delivers the loaded value on the next cycle)
 - Taken and not-taken branches (proves the flush kills wrong-path instructions)
-- JAL and JALR (proves flush plus link register writeback)
+- JAL (proves flush plus link register writeback)
 - LUI and AUIPC (proves upper-immediate and PC-relative constant generation)
 - All four MUL variants, including negative and mixed-sign operands
 
@@ -111,7 +114,7 @@ The MUL tests run MULHU, MULH, and MULHSU on the same operand pair, 0xFFFFFFFF a
 - One operand forwarding from EX/MEM while the other forwards from MEM/WB in the same cycle.
 - An instruction writing x0.
 
-Not tested against the official RISC-V compliance suite. That would be the natural next step if I come back to this. If I were to come back to this project, running riscv-tests against a Spike reference would be the next natural step.
+Not tested against the official RISC-V compliance suite. If I come back to this project, running riscv-tests against a Spike reference would be the next natural step.
 
 ## How to Run
 
