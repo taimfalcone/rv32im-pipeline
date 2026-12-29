@@ -1,8 +1,8 @@
 # rv32im-pipeline
 
-A 5-stage pipelined RISC-V processor written in Verilog. Runs the full RV32I base integer ISA plus the multiply instructions from the M extension, and passes synthesis timing at 89 MHz on Kintex-7.
+A 5-stage pipelined RISC-V processor written in Verilog. Runs the RV32I integer and control-flow instructions with word-granularity memory access, plus the multiply instructions from the M extension, and closes post-synthesis timing at 83.3 MHz on Kintex-7 with +0.798 ns of slack, which implies a maximum frequency of about 89 MHz.
 
-I built this to extend a single-cycle RV32I processor I wrote in EECS 31L at UC Irvine. I wanted to use this as an opportunity for me to learn more about Verilog and multi cycle processors. The single-cycle version is tagged `v1.0-single-cycle` if you want to see the starting point.
+I built this to extend a single-cycle RV32I processor I wrote in EECS 31L at UC Irvine. I wanted to use this as an opportunity for me to learn more about Verilog and pipelined processors. The single-cycle version is tagged `v1.0-single-cycle` if you want to see the starting point.
 
 ## Status
 
@@ -19,11 +19,11 @@ Standard 5-stage pipeline: Instruction Fetch, Instruction Decode, Execute, Memor
 
 **Hazard handling:**
 
-- Data forwarding from EX/MEM and MEM/WB into the ALU inputs in EX. EX/MEM has priority when both stages match, so the newer value wins.
+- Data forwarding from EX/MEM and MEM/WB into the ALU inputs in EX. EX/MEM has priority when both stages match, so the newer value wins. This covers a dependency either one or two instructions back.
+- Register file write-to-read bypass. A WB write in cycle N is visible to an ID read in the same cycle, which covers a dependency three instructions backwards. The bypass multiplexer lives in data_path.v rather than inside reg_file.v, so the register file itself is a plain synchronous-write, combinational-read array.
 - Load-use hazard detection in ID. Stalls PC and IF/ID for one cycle, inserts a bubble into ID/EX. The MEM/WB to EX forwarding path then delivers the loaded value.
 - Branch and jump flush. Branches resolve in EX. On a taken branch, JAL, or JALR, the two in-flight instructions in IF and ID get turned into NOPs. 2-cycle penalty per taken control transfer.
 - Static predict-not-taken as the branch policy.
-- Register file has a same-cycle write/read forward path so a WB write in cycle N is visible to an ID read in cycle N
 
 **Instructions supported:**
 
@@ -31,7 +31,7 @@ Standard 5-stage pipeline: Instruction Fetch, Instruction Decode, Execute, Memor
 
 - R-type: ADD, SUB, AND, OR, XOR, SLT, SLTU, SLL, SRL, SRA
 - I-type ALU: ADDI, ANDI, ORI, XORI, SLTI, SLTIU, SLLI, SRLI, SRAI
-- Memory: LW, SW
+- Memory: LW, SW (word access only)
 - Branches: BEQ, BNE, BLT, BGE, BLTU, BGEU
 - Jumps: JAL, JALR
 - Upper immediate: LUI, AUIPC
