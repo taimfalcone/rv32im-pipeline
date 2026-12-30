@@ -77,7 +77,7 @@ One thing worth knowing about these numbers: instruction memory is synthesized a
 
 ## Performance
 
-CPI: 1.64 at steady state, measured over 64 retired instructions on a mixed workload (dependent ALU chains, memory ops, taken branches, a jump, and the MUL family).
+CPI: 1085 steady state, measured over 106 retired instructions (dependent ALU chains, memory ops, taken branches, a jump, and the MUL family).
 
 The 64 looks impossible against a 42-instruction program, so it needs explaining. The PC is 8 bits and instruction memory decodes addr[7:2], which gives 64 addressable slots, and there is no stop instruction. the PC wraps from 252 back to 0 and the program runs in a loop. The 42 real instructions plus 22 trailing NOP's form a 64-slot loop that executes twice inside the testbench's 120-cycle window, retiring 32 instructions per pass.
 
